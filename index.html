@@ -428,6 +428,17 @@ textarea{padding:12px;border:1px solid var(--line);border-radius:10px;background
   <h2 id="tkTitle">Ticket</h2>
   <div class="tkwrap"><img id="tkImg" alt="Vista previa del ticket"></div>
   <div class="hint" id="tkMsg" role="status"></div>
+  <details id="tkAdv" style="margin:6px 0">
+    <summary style="cursor:pointer;font-size:14px">⚙ Opciones de la impresora</summary>
+    <label for="tkProf">Tipo de impresora</label>
+    <select id="tkProf"><option value="escpos">Genérica de tickets 58 mm (Ofichido y similares)</option><option value="phomemo">Phomemo (T02 / M02)</option></select>
+    <label for="tkMet">Cómo se envía la imagen</label>
+    <select id="tkMet"><option value="gsv">Normal (GS v 0)</option><option value="star">Alternativo (ESC *) si el normal imprime símbolos</option></select>
+    <label for="tkVel">Velocidad</label>
+    <select id="tkVel"><option value="normal">Normal</option><option value="lento">Lenta y segura (si se corta o marca error)</option></select>
+    <button class="btn sec" id="tkTest" type="button" style="margin-top:8px">Imprimir prueba de texto</button>
+    <div class="hint">Si imprime símbolos raros: primero prueba el texto; luego cambia el método a “Alternativo” y la velocidad a “Lenta”.</div>
+  </details>
   <div class="tkbtns">
     <button class="btn" id="tkBt" type="button">🖨 Imprimir por Bluetooth</button>
     <button class="btn sec" id="tkShare" type="button">Compartir / guardar imagen</button>
@@ -1772,6 +1783,8 @@ function admAjustes(){
     '<label for="ajDir">Dirección</label><input id="ajDir" value="'+esc(c.Direccion||'')+'">'+
     '<label for="ajLey">Leyenda al pie del ticket</label><textarea id="ajLey" rows="4" style="width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--soft);font:inherit;color:inherit">'+esc(c.Leyenda||'')+'</textarea>'+
     '<div class="okmsg" id="ajMsg"></div><button class="btn auto" data-act="ajSave">Guardar datos</button></div>'+
+    '<div class="acard"><b>Hoja1 ↔ Inventario</b> <span class="hint">Las dos hojas se mantienen iguales solas (al abrir el catálogo y antes de cada venta). Si cambias una cantidad en Hoja1, ese cambio pasa al Inventario sin duplicarse; los códigos nuevos de cualquiera de las dos aparecen en la otra. Usa el botón para forzarlo ahora y ver si hay filas con problemas.</span>'+
+    '<pre id="ajHTxt" class="hint" style="white-space:pre-wrap;margin:8px 0 0;font:inherit"></pre><button class="btn auto" data-act="ajH1" style="margin-top:8px">Sincronizar ahora</button></div>'+
     '<div class="acard"><b>Nombres alternativos (sinónimos)</b> <span class="hint">Una línea por pieza, con los nombres que significan lo mismo, separados por coma. Ej: <i>cople, acople, pipa de carburador</i>. Al buscar cualquiera de ellos aparecen las piezas de todos.</span>'+
     '<textarea id="ajSin" rows="6" placeholder="cople, acople, pipa de carburador&#10;balata, zapata, pastilla" style="width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--soft);font:inherit;color:inherit">'+esc((S.synRaw||[]).join('\n'))+'</textarea>'+
     '<div class="okmsg" id="ajSMsg"></div><button class="btn auto" data-act="ajSin">Guardar sinónimos</button></div>'+
@@ -1785,6 +1798,12 @@ function admAjustes(){
     '<label for="pwC">Repite la contraseña nueva</label><input id="pwC" type="password" autocomplete="new-password">'+
     '<div class="err" id="pwErr" role="alert"></div><button class="btn auto" data-act="ajPass" style="margin-top:6px">Cambiar contraseña</button></div>';
   ajPtsEj();ajListasCargar();
+}
+async function ajH1(el){
+  await busy(el,'Sincronizando…',async()=>{
+    try{const j=await api('sincronizarHoja1');$('#ajHTxt').textContent=j.texto||'Listo.';loadCatalog().then(renderAll).catch(()=>{})}
+    catch(e){failToast(e)}
+  });
 }
 async function ajSin(el){
   await busy(el,'Guardando…',async()=>{
@@ -2581,6 +2600,7 @@ const ACT={
   ajSave(el){return ajSave(el)},
   ajPts(el){return ajPts(el)},
   ajSin(el){return ajSin(el)},
+  ajH1(el){return ajH1(el)},
   ajListas(el){return ajListas(el)},
   ajPass(el){return ajPass(el)}
 };
@@ -2819,7 +2839,42 @@ function buildEncargo(e,cfg,titulo){
 }
 const tk={canvas:null,name:'ticket',busy:false};
 let btDev=null,btChar=null;
-const BT_SERVICES=['0000ff00-0000-1000-8000-00805f9b34fb','000018f0-0000-1000-8000-00805f9b34fb','0000ae30-0000-1000-8000-00805f9b34fb','e7810a71-73ae-499d-8c15-faa9aef0c3f2','49535343-fe7d-4ae5-8fa9-9fafd205e455'];
+const BT_SERVICES=['0000ff00-0000-1000-8000-00805f9b34fb','000018f0-0000-1000-8000-00805f9b34fb','0000ae30-0000-1000-8000-00805f9b34fb','e7810a71-73ae-499d-8c15-faa9aef0c3f2','49535343-fe7d-4ae5-8fa9-9fafd205e455','0000ffe0-0000-1000-8000-00805f9b34fb','0000fee7-0000-1000-8000-00805f9b34fb','0000fff0-0000-1000-8000-00805f9b34fb','0000ff80-0000-1000-8000-00805f9b34fb','0000fe00-0000-1000-8000-00805f9b34fb','00001101-0000-1000-8000-00805f9b34fb','0000a000-0000-1000-8000-00805f9b34fb'];
+const BT_PREF=['0000ff02','0000ffe1','00002af1','0000ae01','bef8d6c9','49535343-8841','0000fff2','0000a002'];
+let btInfo='';
+/* perfil de impresora de tickets (se recuerda en este aparato) */
+const TKP=(()=>{let o={perfil:'escpos',metodo:'gsv',vel:'normal'};try{Object.assign(o,JSON.parse(localStorage.getItem('pos_tkprof')||'{}'))}catch(e){}return o})();
+function tkSaveProf(){try{localStorage.setItem('pos_tkprof',JSON.stringify(TKP))}catch(e){}}
+function joinParts(parts){const len=parts.reduce((a,p)=>a+p.length,0),all=new Uint8Array(len);let o=0;parts.forEach(p=>{all.set(p,o);o+=p.length});return all}
+// Impresoras genéricas de tickets (ESC/POS): sin comandos propios de Phomemo
+function escposJob(c,metodo,lento){
+  const w=c.width,h=c.height,rb=w>>3,r=ticketRaster(c),parts=[Uint8Array.from([0x1b,0x40])];
+  if(metodo==='star'){ // imagen en bandas de 24 puntos (ESC * 33), la que entienden hasta las impresoras más sencillas
+    parts.push(Uint8Array.from([0x1b,0x33,24]));
+    for(let y0=0;y0<h;y0+=24){
+      const band=new Uint8Array(w*3);
+      for(let x=0;x<w;x++)for(let k=0;k<3;k++){
+        let v=0;for(let bit=0;bit<8;bit++){const y=y0+k*8+bit;if(y<h&&(r[y*rb+(x>>3)]&(0x80>>(x&7))))v|=0x80>>bit}
+        band[x*3+k]=v;
+      }
+      parts.push(Uint8Array.from([0x1b,0x2a,33,w&255,w>>8]));parts.push(band);parts.push(Uint8Array.from([0x0a]));
+    }
+    parts.push(Uint8Array.from([0x1b,0x32]));
+  }else{ // imagen por franjas (GS v 0)
+    const blk=lento?24:128;
+    for(let y0=0;y0<h;y0+=blk){
+      const n=Math.min(blk,h-y0);
+      parts.push(Uint8Array.from([0x1d,0x76,0x30,0x00,rb&255,rb>>8,n&255,n>>8]));
+      parts.push(r.subarray(y0*rb,(y0+n)*rb));
+    }
+  }
+  parts.push(Uint8Array.from([0x1b,0x64,0x04])); // avanza el papel para poder arrancarlo
+  return joinParts(parts);
+}
+function textoPrueba(){
+  const enc=new TextEncoder();
+  return joinParts([Uint8Array.from([0x1b,0x40]),enc.encode('PRUEBA OK\n'),enc.encode('Moto Refacciones Hidalgo\n'),enc.encode('0123456789 ABCDEFG\n'),Uint8Array.from([0x1b,0x64,0x04])]);
+}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function tkMsg(m,bad){const e=$('#tkMsg');e.textContent=m||'';e.style.color=bad?'var(--danger)':''}
 
@@ -2854,20 +2909,23 @@ async function btConnect(){
   }
   tkMsg('Conectando con la impresora…');
   const server=await btDev.gatt.connect();
-  let pick=null;
+  let pick=null,pickRank=99,pickSv='';
   const services=await server.getPrimaryServices();
   for(const sv of services){
     const chs=await sv.getCharacteristics();
     for(const ch of chs){
       const p=ch.properties||{};
-      if(p.writeWithoutResponse||p.write){if(!pick||String(ch.uuid).indexOf('0000ff02')===0)pick=ch}
+      if(!(p.writeWithoutResponse||p.write))continue;
+      const u=String(ch.uuid).toLowerCase();let rank=BT_PREF.findIndex(x=>u.indexOf(x)===0);if(rank<0)rank=50;
+      if(!pick||rank<pickRank){pick=ch;pickRank=rank;pickSv=String(sv.uuid)}
     }
   }
   if(!pick)throw new Error('No encontré por dónde enviar datos a esta impresora. Usa “Compartir / guardar imagen”.');
+  btInfo=(btDev.name||'impresora')+' · '+String(pickSv).slice(4,8)+'/'+String(pick.uuid).slice(4,8);
   btChar=pick;return pick;
 }
-async function btWrite(ch,bytes,onProgress){
-  let size=100,i=0;
+async function btWrite(ch,bytes,onProgress,opt){
+  opt=opt||{};let size=opt.size||100,i=0;const pausa=opt.pausa||12;
   const sinResp=!!(ch.properties&&ch.properties.writeValueWithoutResponse!==false&&ch.properties.writeWithoutResponse);
   while(i<bytes.length){
     const part=bytes.slice(i,i+size);
@@ -2875,18 +2933,19 @@ async function btWrite(ch,bytes,onProgress){
     catch(e){if(size>20){size=20;continue}throw e}
     i+=part.length;
     if(onProgress&&(i%2000<size))onProgress(Math.min(100,Math.round(i*100/bytes.length)));
-    await sleep(12);
+    await sleep(pausa);
   }
 }
-async function tkBluetooth(){
+async function tkBluetooth(texto){
   if(tk.busy||!tk.canvas||!navigator.bluetooth)return;
   tk.busy=true;const btn=$('#tkBt');btn.disabled=true;
   try{
     const ch=await btConnect();
-    const job=phomemoJob(tk.canvas);
+    const lento=TKP.vel==='lento';
+    const job=texto===true?textoPrueba():(TKP.perfil==='phomemo'?phomemoJob(tk.canvas):escposJob(tk.canvas,TKP.metodo,lento));
     tkMsg('Imprimiendo… 0 %');
-    await btWrite(ch,job,p=>tkMsg('Imprimiendo… '+p+' %'));
-    tkMsg('Enviado a la impresora ✓');
+    await btWrite(ch,job,p=>tkMsg('Imprimiendo… '+p+' %'),lento?{size:20,pausa:25}:null);
+    tkMsg('Enviado a la impresora ✓ ('+btInfo+')');
   }catch(e){
     const n=e&&e.name;
     if(n==='NotFoundError')tkMsg('No se eligió ninguna impresora.',true);
@@ -2906,14 +2965,17 @@ async function tkShare(){
   }catch(e){if(e&&e.name==='AbortError')return}
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();
   setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},800);
-  tkMsg('Imagen guardada. Ábrela con la app de Phomemo para imprimirla.');
+  tkMsg('Imagen guardada. Ábrela con la app de tu impresora para imprimirla.');
 }
 function tkBrowserPrint(){
   if(!tk.canvas)return;
   $('#printArea').innerHTML='<img alt="" src="'+tk.canvas.toDataURL('image/png')+'">';
   setTimeout(()=>{window.print();setTimeout(()=>{$('#printArea').innerHTML=''},1500)},60);
 }
-$('#tkBt').addEventListener('click',tkBluetooth);
+$('#tkBt').addEventListener('click',()=>tkBluetooth());
+$('#tkTest').addEventListener('click',()=>tkBluetooth(true));
+[['tkProf','perfil'],['tkMet','metodo'],['tkVel','vel']].forEach(x=>{const e=$('#'+x[0]);e.value=TKP[x[1]];e.addEventListener('change',()=>{TKP[x[1]]=e.value;tkSaveProf();$('#tkMet').disabled=TKP.perfil==='phomemo'})});
+$('#tkMet').disabled=TKP.perfil==='phomemo';
 $('#tkShare').addEventListener('click',tkShare);
 $('#tkPrint').addEventListener('click',tkBrowserPrint);
 $('#tkClose').addEventListener('click',()=>closeM('#mTicket'));
