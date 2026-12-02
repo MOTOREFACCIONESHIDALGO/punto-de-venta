@@ -435,7 +435,7 @@ textarea{padding:12px;border:1px solid var(--line);border-radius:10px;background
     <label for="tkMet">Cómo se envía la imagen</label>
     <select id="tkMet"><option value="gsv">Normal (GS v 0)</option><option value="star">Alternativo (ESC *) si el normal imprime símbolos</option></select>
     <label for="tkVel">Velocidad</label>
-    <select id="tkVel"><option value="normal">Normal</option><option value="lento">Lenta y segura (si se corta o marca error)</option></select>
+    <select id="tkVel"><option value="rapida">Rápida (prueba esta primero)</option><option value="normal">Normal</option><option value="lento">Lenta y segura (si se corta o marca error)</option></select>
     <button class="btn sec" id="tkTest" type="button" style="margin-top:8px">Imprimir prueba de texto</button>
     <div class="hint">Si imprime símbolos raros: primero prueba el texto; luego cambia el método a “Alternativo” y la velocidad a “Lenta”.</div>
   </details>
@@ -2925,12 +2925,12 @@ async function btConnect(){
   btChar=pick;return pick;
 }
 async function btWrite(ch,bytes,onProgress,opt){
-  opt=opt||{};let size=opt.size||100,i=0;const pausa=opt.pausa||12;
+  opt=opt||{};let size=opt.size||100,i=0;let pausa=opt.pausa||12;
   const sinResp=!!(ch.properties&&ch.properties.writeValueWithoutResponse!==false&&ch.properties.writeWithoutResponse);
   while(i<bytes.length){
     const part=bytes.slice(i,i+size);
     try{if(sinResp)await ch.writeValueWithoutResponse(part);else await ch.writeValue(part)}
-    catch(e){if(size>20){size=20;continue}throw e}
+    catch(e){if(size>20){size=20;pausa=Math.max(pausa,25);continue}throw e}
     i+=part.length;
     if(onProgress&&(i%2000<size))onProgress(Math.min(100,Math.round(i*100/bytes.length)));
     await sleep(pausa);
@@ -2944,7 +2944,7 @@ async function tkBluetooth(texto){
     const lento=TKP.vel==='lento';
     const job=texto===true?textoPrueba():(TKP.perfil==='phomemo'?phomemoJob(tk.canvas):escposJob(tk.canvas,TKP.metodo,lento));
     tkMsg('Imprimiendo… 0 %');
-    await btWrite(ch,job,p=>tkMsg('Imprimiendo… '+p+' %'),lento?{size:20,pausa:25}:null);
+    await btWrite(ch,job,p=>tkMsg('Imprimiendo… '+p+' %'),lento?{size:20,pausa:25}:(TKP.vel==='rapida'?{size:180,pausa:4}:null));
     tkMsg('Enviado a la impresora ✓ ('+btInfo+')');
   }catch(e){
     const n=e&&e.name;
