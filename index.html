@@ -901,7 +901,7 @@ function lineCalc(l){
     {pct:l.qty>=(dc.volMin||16)?(dc.volumen||0):0,tipo:'Volumen',prio:2},
     {pct:(dc.deps||{})[String(p&&p.depto||'').toUpperCase()]||0,tipo:'Departamento',prio:1}];
   let b=null;c.forEach(x=>{if(x.pct>0&&(!b||x.pct>b.pct||(x.pct===b.pct&&x.prio>b.prio)))b=x});
-  return b?{lista:lista,pct:b.pct,tipo:b.tipo,precio:r2(lista*(1-b.pct/100))}:{lista:lista,pct:0,tipo:'',precio:lista};
+  return b?{lista:lista,pct:b.pct,tipo:b.tipo,precio:Math.ceil(r2(lista*(1-b.pct/100))-1e-9)}:{lista:lista,pct:0,tipo:'',precio:lista};
 }
 const linePrice=l=>lineCalc(l).precio;
 // baterías: una serie y un voltaje probado por cada pieza
@@ -1794,12 +1794,22 @@ function admAjustes(){
     '<label for="ajP100">Puntos que se ganan por cada $100 pagados</label><input id="ajP100" type="number" inputmode="decimal" min="0" max="100" value="'+esc(c.PuntosPor100!==undefined&&c.PuntosPor100!==''?c.PuntosPor100:20)+'">'+
     '<label for="ajVP">Valor de cada punto en pesos</label><input id="ajVP" type="number" inputmode="decimal" min="0.01" step="0.01" value="'+esc(c.ValorPunto!==undefined&&c.ValorPunto!==''?c.ValorPunto:0.1)+'">'+
     '<div class="hint" id="ajPEj"></div><div class="okmsg" id="ajPMsg"></div><button class="btn auto" data-act="ajPts">Guardar puntos</button></div>'+
+    '<div class="acard"><b>Comisión de la terminal (tarjeta)</b> <span class="hint">Se descuenta al devolver una pieza que se pagó con tarjeta (la nota de crédito sale por el valor menos la comisión, redondeada hacia arriba al peso).</span>'+
+    '<label for="ajCom">Comisión en %</label><input id="ajCom" type="number" inputmode="decimal" min="0" max="15" step="0.01" value="'+esc(c.ComisionTarjeta!==undefined&&c.ComisionTarjeta!==''?c.ComisionTarjeta:'4.06')+'">'+
+    '<div class="okmsg" id="ajComMsg"></div><button class="btn auto" data-act="ajCom">Guardar comisión</button></div>'+
+    '<div class="acard"><b>Ganancia sobre las listas</b> <span class="hint">Los precios siempre se redondean hacia arriba al peso. Lo que pongas aquí se suma al precio de la lista cada vez que se calculan los precios, así que se conserva aunque el proveedor cambie su lista.</span>'+
+    '<div class="hint" style="margin-top:8px"><b>Aumento en pesos por lista</b> (se suma a cada pieza de esa lista; vacío = 0)</div><div id="ajGanListas" class="hint">Cargando…</div>'+
+    '<div class="hint" style="margin-top:10px"><b>Aceites</b>: en vez del aumento de la lista, a cada aceite se le suma su ganancia.</div>'+
+    '<label for="ajAceDef">Ganancia normal de un aceite ($)</label><input id="ajAceDef" type="number" inputmode="decimal" min="0" step="1" value="60">'+
+    '<input id="ajAceQ" placeholder="Buscar aceite…" style="margin-top:8px"><div id="ajGanAce" class="hint" style="max-height:320px;overflow:auto">Cargando…</div>'+
+    '<div class="hint">Deja vacía la ganancia de un aceite para que use la ganancia normal. Se consideran aceites los productos del departamento ACEITES o cuyo nombre empieza con “Aceite”.</div>'+
+    '<div class="okmsg" id="ajGanMsg"></div><button class="btn auto" data-act="ajGan">Guardar ganancias y aplicar precios</button></div>'+
     '<div class="acard"><b>Cambiar mi contraseña</b>'+
     '<label for="pwA">Contraseña actual</label><input id="pwA" type="password" autocomplete="current-password">'+
     '<label for="pwN">Contraseña nueva (mínimo 6 caracteres)</label><input id="pwN" type="password" autocomplete="new-password">'+
     '<label for="pwC">Repite la contraseña nueva</label><input id="pwC" type="password" autocomplete="new-password">'+
     '<div class="err" id="pwErr" role="alert"></div><button class="btn auto" data-act="ajPass" style="margin-top:6px">Cambiar contraseña</button></div>';
-  ajPtsEj();ajListasCargar();
+  ajPtsEj();ajListasCargar();ajGanCargar();
 }
 async function ajH1(el){
   await busy(el,'Sincronizando…',async()=>{
@@ -1811,6 +1821,40 @@ async function ajSin(el){
   await busy(el,'Guardando…',async()=>{
     try{const j=await api('saveSinonimos',{grupos:$('#ajSin').value.split(/\n/)});setSyn(j.sinonimos);$('#ajSin').value=S.synRaw.join('\n');$('#ajSMsg').textContent='Guardado ✓ ('+S.synRaw.length+' grupo'+(S.synRaw.length===1?'':'s')+')';renderAll()}
     catch(e){failToast(e)}
+  });
+}
+async function ajGanCargar(){
+  try{const j=await api('getMargenes');const b=$('#ajGanListas');if(!b)return;S.gan=j;
+    b.innerHTML=j.listas.map(l=>'<label style="display:flex;gap:8px;align-items:center;margin:4px 0"><span style="min-width:110px">'+esc(l.hoja)+'</span><span>+ $</span><input type="number" inputmode="decimal" min="0" step="1" data-gl="'+esc(l.hoja)+'" value="'+(l.monto||'')+'" style="width:100px"></label>').join('')||'No hay listas.';
+    $('#ajAceDef').value=j.aceiteDef;ajGanAce();
+  }catch(e){const b=$('#ajGanListas');if(b)b.textContent='No se pudo cargar: '+errMsg(e)}
+}
+function ajGanAce(){
+  const b=$('#ajGanAce');if(!b||!S.gan)return;const q=norm($('#ajAceQ').value||'');
+  // lo que ya se escribió se conserva al filtrar
+  $$('#ajGanAce [data-ga]').forEach(i=>{const a=S.gan.aceites.find(x=>x.codigo===i.dataset.ga);if(a)a.ganancia=i.value});
+  const L=S.gan.aceites.filter(a=>!q||norm(a.codigo+' '+a.desc).indexOf(q)>=0).slice(0,150);
+  b.innerHTML=L.length?L.map(a=>'<label style="display:flex;gap:8px;align-items:center;margin:4px 0"><span style="flex:1;min-width:0">'+esc(a.desc)+'<br><small>'+esc(a.codigo)+(a.precio?' · hoy '+fmt(a.precio):'')+'</small></span><span>+ $</span><input type="number" inputmode="decimal" min="0" step="1" data-ga="'+esc(a.codigo)+'" value="'+esc(a.ganancia)+'" placeholder="normal" style="width:84px"></label>').join(''):'No encontré aceites.';
+}
+async function ajCom(el){
+  await busy(el,'Guardando…',async()=>{
+    try{const j=await api('saveConfig',{ComisionTarjeta:$('#ajCom').value.trim()});S.config=j.config||S.config;$('#ajComMsg').textContent='Guardado ✓ · comisión '+S.config.ComisionTarjeta+' %'}
+    catch(e){failToast(e)}
+  });
+}
+async function ajGan(el){
+  $$('#ajGanAce [data-ga]').forEach(i=>{const a=S.gan&&S.gan.aceites.find(x=>x.codigo===i.dataset.ga);if(a)a.ganancia=i.value});
+  const listas={};$$('#ajGanListas [data-gl]').forEach(i=>{listas[i.dataset.gl]=i.value.trim()});
+  const aceites={};((S.gan&&S.gan.aceites)||[]).forEach(a=>{if(String(a.ganancia).trim()!=='')aceites[a.codigo]=a.ganancia});
+  await busy(el,'Guardando…',async()=>{
+    try{
+      const j=await api('saveMargenes',{listas:listas,aceiteDef:$('#ajAceDef').value.trim(),aceites:aceites});
+      S.config=j.config||S.config;idbDel('listas_v3');LST.items=null;
+      const n=j.resumen&&j.resumen.cambian||0;
+      if(n>0&&confirm('Se guardaron las ganancias.\n\nAl aplicarlas cambiarán '+n+' precio(s) del inventario'+(j.resumen.grandes?' ('+j.resumen.grandes+' con un cambio mayor al 50 %, revísalos)':'')+'.\n\n¿Aplicar los precios ahora?')){
+        const r=await api('applyPrices');$('#ajGanMsg').textContent='Guardado ✓ y precios aplicados ('+n+' cambiaron).';loadCatalog().then(renderAll).catch(()=>{});
+      }else $('#ajGanMsg').textContent=n>0?'Guardado ✓. Los precios cambiarán cuando uses “Aplicar precios”.':'Guardado ✓ (ningún precio cambia).';
+    }catch(e){failToast(e)}
   });
 }
 async function ajListasCargar(){
@@ -1898,12 +1942,12 @@ async function ensureListas(force){
   if(!force&&LST.items)return;
   if(!force){
     try{localStorage.removeItem('pos_listas_v1')}catch(e){}
-    const c=await idbGet('listas_v3');if(c&&c.items&&c.provs&&c.ts&&Date.now()-c.ts<3600*1000){LST.items=lstPrepare(c.items);LST.fecha=c.fecha||'';LST.provs=c.provs;LST.invApl=c.invApl||[];aplicarInvApl();return}
+    const c=await idbGet('listas_v3');if(c&&c.items&&c.provs&&c.ts&&Date.now()-c.ts<3600*1000&&(c.ver||'')===String((S.config&&S.config.AjusteVer)||'')){LST.items=lstPrepare(c.items);LST.fecha=c.fecha||'';LST.provs=c.provs;LST.invApl=c.invApl||[];aplicarInvApl();return}
   }
   LST.cargando=(async()=>{
     try{
       const j=await api('catalogoListas');LST.items=lstPrepare(j.items||[]);LST.fecha=j.fecha||'';LST.provs=j.proveedores||[];LST.invApl=j.invApl||[];aplicarInvApl();
-      idbSet('listas_v3',{ts:Date.now(),fecha:LST.fecha,items:j.items||[],provs:LST.provs,invApl:LST.invApl});
+      idbSet('listas_v3',{ver:String((S.config&&S.config.AjusteVer)||''),ts:Date.now(),fecha:LST.fecha,items:j.items||[],provs:LST.provs,invApl:LST.invApl});
     }finally{LST.cargando=null}
   })();
   return LST.cargando;
@@ -2604,12 +2648,15 @@ const ACT={
   ajSin(el){return ajSin(el)},
   ajH1(el){return ajH1(el)},
   ajListas(el){return ajListas(el)},
+  ajCom(el){return ajCom(el)},
+  ajGan(el){return ajGan(el)},
   ajPass(el){return ajPass(el)}
 };
 Object.assign(ACT,PED_ACT);
 let pqT;
 admBody().addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='bsSer'){e.preventDefault();bsGo($('[data-act="bsGo"]'))}});
 admBody().addEventListener('input',e=>{
+  if(e.target.id==='ajAceQ'){ajGanAce();return}
   if(e.target.id==='pq'){pf.q=e.target.value;clearTimeout(pqT);pqT=setTimeout(admProdList,120)}
   else if(e.target.id==='pvQ'){renderPrevList()}
 });
@@ -3026,6 +3073,8 @@ async function devFind(folio){
   b.disabled=false;
 }
 function devSum(){return Math.round(D.sale.lineas.reduce((a,l)=>a+(D.sel[l.n]||0)*l.precio,0)*100)/100}
+// comisión de la terminal que se descuenta al devolver una venta pagada con tarjeta (hacia arriba, al peso)
+function devCom(){const v=D.sale;if(!v||!(v.comisionPct>0))return 0;return v.lineas.reduce((a,l)=>{const q=D.sel[l.n]||0;if(!q)return a;return a+Math.ceil(r2(q*l.precio*(v.comisionBase==null?1:v.comisionBase)*v.comisionPct/100)-1e-9)},0)}
 function renderDevLines(){
   const v=D.sale;
   $('#devLines').innerHTML=v.lineas.map(l=>{
@@ -3046,7 +3095,8 @@ function renderDevLines(){
       '</div></div>';
   }).join('');
   const m=devSum();
-  $('#devSum').textContent=m>0?'Se emitirá una nota de crédito por '+fmt(m):'';
+  const cm=Math.min(devCom(),Math.floor(m));
+  $('#devSum').textContent=m>0?(cm>0?'Valor de las piezas '+fmt(m)+' − comisión de tarjeta ('+D.sale.comisionPct+' %) '+fmt(cm)+' = nota de crédito por '+fmt(r2(m-cm)):'Se emitirá una nota de crédito por '+fmt(m)):'';
   $('#devOk').disabled=!Object.keys(D.sel).length;
 }
 function renderDev(){
@@ -3099,7 +3149,7 @@ async function devSubmit(){
     D.nota=j.nota;D.ticket=j.ticket;
     $('#devSale').hidden=true;$('#devResult').hidden=false;
     $('#devResText').innerHTML='<b>Devolución '+esc(j.folioDev)+' registrada</b>'+(j.cancelada?'<br>La venta quedó <b>cancelada</b>.':'')+
-      '<br>Las piezas regresaron al inventario.'+(j.nota?'<br>Nota de crédito <b>'+esc(j.nota.folio)+'</b> por <b>'+fmt(j.nota.monto)+'</b>, vence el '+fdmy(j.nota.vence)+'.':'<br>No hubo importe que abonar.')+
+      '<br>Las piezas regresaron al inventario.'+(j.nota?(j.comision>0?'<br>Valor de las piezas '+fmt(j.montoBruto)+' − comisión de tarjeta ('+j.comisionPct+' %) '+fmt(j.comision):'')+'<br>Nota de crédito <b>'+esc(j.nota.folio)+'</b> por <b>'+fmt(j.nota.monto)+'</b>, vence el '+fdmy(j.nota.vence)+'.':'<br>No hubo importe que abonar.')+
       '<br><span class="hint">No se devuelve efectivo.</span>';
     $('#devPrintNota').hidden=!j.nota;$('#devPrintTk').hidden=!j.ticket;
     loadCatalog().then(renderAll).catch(()=>{});
