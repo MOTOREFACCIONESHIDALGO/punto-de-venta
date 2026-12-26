@@ -601,7 +601,8 @@ textarea{padding:12px;border:1px solid var(--line);border-radius:10px;background
   <div class="fgrid">
     <div><label for="epCod">Código</label><input id="epCod" autocapitalize="characters" autocomplete="off"></div>
     <div style="grid-column:1/-1"><label for="epDesc">Descripción</label><input id="epDesc" autocomplete="off"></div>
-    <div><label for="epPm">Precio manual (opcional)</label><input id="epPm" type="number" min="0" step="0.01" inputmode="decimal"></div>
+    <div><label for="epGan">Ganancia ($ sobre la lista)</label><input id="epGan" type="number" min="0" step="1" inputmode="decimal" placeholder="vacío = sin ganancia extra"></div>
+    <div><label for="epPm">Precio fijo (solo si no está en listas)</label><input id="epPm" type="number" min="0" step="0.01" inputmode="decimal"></div>
     <div><label for="epEx">Existencia</label><input id="epEx" type="number" min="0" step="1" inputmode="numeric"></div>
     <div><label for="epUb">Ubicación</label><input id="epUb" autocomplete="off"></div>
     <div><label for="epDep">Departamento</label><input id="epDep" list="dlDeps" autocomplete="off"></div>
@@ -1392,7 +1393,7 @@ function admProdList(){
   $('#pInfo').textContent=list.length>MAXR?('Mostrando '+MAXR+' de '+list.length+'. Usa el buscador o los filtros.'):(list.length+' producto'+(list.length===1?'':'s'));
   box.innerHTML=list.slice(0,MAXR).map(p=>{
     const flags=(!(p.precio>0)?'<span class="tag red">Sin precio</span> ':'')+(p.alerta?'<span class="tag red">Precio bajo costo</span> ':'')+
-      (Number(p.pmanual)>0?'<span class="tag">Precio manual</span> ':'')+(!p.depto?'<span class="tag">Sin depto</span> ':'')+(p.existencia<=0?'<span class="tag">Agotado</span> ':'');
+      (Number(p.pmanual)>0?'<span class="tag">Precio fijo</span> ':'')+(p.ganancia!==''&&p.ganancia!=null?'<span class="tag">Ganancia +'+fmt(p.ganancia)+'</span> ':'')+(!p.depto?'<span class="tag">Sin depto</span> ':'')+(p.existencia<=0?'<span class="tag">Agotado</span> ':'');
     return '<div class="arow" data-c="'+esc(p.codigo)+'" role="button" tabindex="0"><div class="th">'+(p.foto?'<img class="phimg" loading="lazy" src="'+esc(fotoUrl(p.foto,120))+'" alt="">':'')+'<span class="ini2">'+esc((p.desc||'?').trim().charAt(0).toUpperCase())+'</span></div>'+
       '<div class="mid"><b>'+esc(p.desc)+'</b><small>'+esc(p.codigo)+' · '+esc(p.depto||'(sin departamento)')+(p.ubicacion?' · '+esc(p.ubicacion):'')+'</small><div>'+flags+'</div></div>'+
       '<div class="rt"><b'+(p.alerta?' class="up"':'')+'>'+(p.precio>0?fmt(p.precio):'—')+'</b><small>Exist: '+p.existencia+'</small></div></div>';
@@ -1437,7 +1438,7 @@ function admEdit(code,isNew){
   $('#epTitle').textContent=isNew?'Nuevo producto':'Editar producto';
   $('#epCod').value=p?p.codigo:'';$('#epCod').readOnly=!isNew;
   $('#epDesc').value=p?p.desc:'';
-  $('#epPm').value=p&&Number(p.pmanual)>0?p.pmanual:'';
+  $('#epPm').value=p&&Number(p.pmanual)>0?p.pmanual:'';$('#epGan').value=p&&p.ganancia!==''&&p.ganancia!=null?p.ganancia:'';
   $('#epEx').value=p?(p.existReal!==undefined?p.existReal:p.existencia):0;$('#epUb').value=p?p.ubicacion:'';$('#epDep').value=p?p.depto:'';$('#epPz').value=p?p.pzas:1;
   $('#epFijo').innerHTML='<option value="">(ninguno)</option>'+PROVS.map(v=>'<option'+(p&&String(p.fijo||'').toUpperCase()===v?' selected':'')+'>'+v+'</option>').join('');
   $('#dlDeps').innerHTML=Array.from(new Set(S.prods.map(x=>x.depto).filter(Boolean))).sort().map(d=>'<option value="'+esc(d)+'">').join('');
@@ -1445,20 +1446,21 @@ function admEdit(code,isNew){
   $('#epPhotoBox').hidden=!!isNew;
   $('#epPhoto').innerHTML='<span class="ini">'+esc(p?(p.desc||'?').trim().charAt(0).toUpperCase():'+')+'</span>'+(p&&p.foto?'<img src="'+esc(fotoUrl(p.foto,600))+'" alt="">':'');
   $('#epPhotoMsg').textContent=isNew?'Guarda el producto primero; después podrás agregar su foto.':'';
-  $('#epInfo').textContent=p?('Precio de venta actual: '+(p.precio>0?fmt(p.precio):'sin precio')+' · Costo: '+(p.costo===''||p.costo==null?'—':fmt(p.costo))+' · Proveedor: '+(p.proveedor||'—')+'. Deja el precio manual vacío para usar el de tus listas.'):'Un producto nuevo necesita descripción y precio manual para poder venderse.';
+  $('#epInfo').textContent=p?('Precio de venta actual: '+(p.precio>0?fmt(p.precio):'sin precio')+' · Costo: '+(p.costo===''||p.costo==null?'—':fmt(p.costo))+' · Proveedor: '+(p.proveedor||'—')+'. Con una ganancia, el precio es el de tu lista + esa ganancia (aunque la lista cambie, la ganancia se queda igual). Siempre se redondea hacia arriba.'):'Un producto nuevo necesita descripción y precio manual para poder venderse.';
   $('#epErr').textContent='';openM('#mProd');
 }
 async function admSaveProd(){
   const err=$('#epErr');err.textContent='';
   const cod=$('#epCod').value.trim(),desc=$('#epDesc').value.trim();
-  const ex=$('#epEx').value.trim(),pz=$('#epPz').value.trim(),pmRaw=$('#epPm').value.trim();
+  const ex=$('#epEx').value.trim(),pz=$('#epPz').value.trim(),pmRaw=$('#epPm').value.trim(),ganRaw=$('#epGan').value.trim();
   if(!cod){err.textContent='Escribe el código.';return}
   if(!desc){err.textContent='Escribe la descripción.';return}
   if(ex===''||!/^\d+$/.test(ex)){err.textContent='La existencia debe ser un número entero, 0 o mayor.';return}
   if(pz===''||!/^\d+$/.test(pz)||Number(pz)<1){err.textContent='Piezas por unidad: un entero de 1 o más.';return}
-  if(pmRaw!==''&&(isNaN(Number(pmRaw))||Number(pmRaw)<0)){err.textContent='El precio manual no es válido.';return}
-  if(A.editNew&&!(Number(pmRaw)>0)){err.textContent='Un producto nuevo necesita un precio manual mayor a 0.';return}
-  const data={codigo:cod,existencia:Number(ex),ubicacion:$('#epUb').value.trim(),depto:$('#epDep').value.trim(),pzas:Number(pz),fijo:$('#epFijo').value,pmanual:pmRaw===''?'':Number(pmRaw),motos:$('#epMotos').value.trim(),equiv:$('#epEquiv').value.trim(),origen:$('#epOrigen').value,camara:$('#epCamara').value,piso:$('#epPiso').value};
+  if(pmRaw!==''&&(isNaN(Number(pmRaw))||Number(pmRaw)<0)){err.textContent='El precio fijo no es válido.';return}
+  if(ganRaw!==''&&(isNaN(Number(ganRaw))||Number(ganRaw)<0)){err.textContent='La ganancia no es válida.';return}
+  if(A.editNew&&!(Number(pmRaw)>0)&&ganRaw===''){err.textContent='Un producto nuevo necesita una ganancia (si su código está en una lista) o un precio fijo mayor a 0.';return}
+  const data={codigo:cod,existencia:Number(ex),ubicacion:$('#epUb').value.trim(),depto:$('#epDep').value.trim(),pzas:Number(pz),fijo:$('#epFijo').value,pmanual:pmRaw===''?'':Number(pmRaw),ganancia:ganRaw===''?'':Number(ganRaw),motos:$('#epMotos').value.trim(),equiv:$('#epEquiv').value.trim(),origen:$('#epOrigen').value,camara:$('#epCamara').value,piso:$('#epPiso').value};
   if(A.editNew){data.nuevo=true;data.dmanual=desc}
   else{const p=getP(A.editCode);if(p&&desc!==p.desc)data.dmanual=desc}
   await busy($('#epSave'),'Guardando…',async()=>{
